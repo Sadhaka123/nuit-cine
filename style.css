@@ -27,6 +27,9 @@ img{max-width:100%}
 .logo{font-family:var(--display);font-weight:400;font-size:2.6rem;margin:0;color:var(--gold)}
 .login p{color:var(--muted);max-width:32ch;margin:0}
 .err{color:var(--down)!important}
+.ok{color:var(--up)!important}
+.maillink{display:flex;flex-direction:column;gap:10px;width:100%;max-width:340px;margin-top:14px;padding-top:18px;border-top:1px solid var(--line)}
+.maillink p{font-size:.85rem;max-width:none}
 
 /* header */
 header{position:sticky;top:env(safe-area-inset-top,0px);z-index:5;background:var(--velvet-2);border-bottom:1px solid var(--line)}

@@ -17,8 +17,14 @@
 <section id="login" class="login" hidden>
   <div class="wrap">
     <h1 class="logo">Nuit Ciné</h1>
-    <p>Le marathon du réveillon. Connecte-toi avec ton compte Gmail pour proposer et voter.</p>
+    <p>Le marathon du réveillon. Connecte-toi pour proposer des films et voter.</p>
     <button class="btn" id="loginBtn">Se connecter avec Google</button>
+    <form class="maillink" id="linkForm">
+      <p>Pas de compte Google ? Reçois un lien de connexion par e-mail.</p>
+      <input class="search" id="linkEmail" type="email" placeholder="ton adresse e-mail" autocomplete="email" required>
+      <button class="btn ghost" type="submit">Recevoir le lien</button>
+    </form>
+    <p class="ok" id="linkMsg" hidden></p>
     <p class="err" id="loginErr" hidden></p>
   </div>
 </section>

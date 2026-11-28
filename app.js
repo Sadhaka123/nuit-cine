@@ -162,12 +162,41 @@ async function startFirebase() {
   };
   au.getRedirectResult(auth).catch(e => loginError('Connexion impossible : ' + e.message));
 
+  // Connexion par lien e-mail (pour qui n'a pas de compte Google)
+  const MAILKEY = 'nuitcine-email';
+  $('#linkForm').onsubmit = async e => {
+    e.preventDefault();
+    $('#loginErr').hidden = true; $('#linkMsg').hidden = true;
+    const email = $('#linkEmail').value.trim().toLowerCase();
+    const h = await sha256(email);
+    if (!PEOPLE.some(p => p.hash === h || (p.email && p.email.toLowerCase() === email))) { loginError(`${email} n'est pas dans la liste de la famille.`); return; }
+    try {
+      await au.sendSignInLinkToEmail(auth, email, { url: location.origin + location.pathname, handleCodeInApp: true });
+      try { localStorage.setItem(MAILKEY, email); } catch { }
+      const m = $('#linkMsg');
+      m.textContent = `Lien envoyé à ${email}. Ouvre-le sur ce téléphone, dans ce navigateur. Regarde aussi dans les courriers indésirables.`;
+      m.hidden = false;
+    } catch (err) { loginError('Envoi impossible : ' + err.message); }
+  };
+  if (au.isSignInWithEmailLink(auth, location.href)) {
+    let email = null;
+    try { email = localStorage.getItem(MAILKEY); } catch { }
+    if (!email) email = (window.prompt('Confirme ton adresse e-mail') || '').trim().toLowerCase();
+    if (email) {
+      au.signInWithEmailLink(auth, email, location.href)
+        .then(() => { history.replaceState(null, '', location.pathname); try { localStorage.removeItem(MAILKEY); } catch { } })
+        .catch(() => loginError('Ce lien a expiré ou a déjà servi. Redemande un lien.'));
+    }
+  }
+
   const toFs = patch => Object.fromEntries(Object.entries(patch).map(([k, v]) => [k, v === null && k.includes('.') ? fs.deleteField() : v]));
   let unsub = [];
-  au.onAuthStateChanged(auth, user => {
+  au.onAuthStateChanged(auth, async user => {
     unsub.forEach(u => u()); unsub = [];
     if (!user) { screen('login'); return; }
-    const p = PEOPLE.find(p => p.email && p.email.toLowerCase() === (user.email || '').toLowerCase());
+    const mail = (user.email || '').trim().toLowerCase();
+    const h = await sha256(mail);
+    const p = PEOPLE.find(p => (p.email && p.email.toLowerCase() === mail) || (p.hash && p.hash === h));
     if (!p) { loginError(`${user.email} n'est pas dans la liste de la famille. Demande à l'organisateur de l'ajouter.`); au.signOut(auth); return; }
     me = p.k;
     signOutFn = () => au.signOut(auth);
@@ -185,6 +214,10 @@ async function startFirebase() {
     screen('app');
     render();
   });
+}
+async function sha256(s) {
+  const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s));
+  return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join('');
 }
 function loginError(t) { const e = $('#loginErr'); e.textContent = t; e.hidden = false; screen('login'); }
 function screen(which) { $('#login').hidden = which !== 'login'; $('#app').hidden = which !== 'app'; }
