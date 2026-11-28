@@ -1,0 +1,10 @@
+{
+  "name": "Nuit Ciné",
+  "short_name": "Nuit Ciné",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#1f0d14",
+  "theme_color": "#2b131e",
+  "lang": "fr",
+  "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+}

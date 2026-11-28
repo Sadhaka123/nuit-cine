@@ -1,0 +1,18 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Seules ces 5 adresses Gmail peuvent lire et écrire. Remplace-les par les vraies (en minuscules).
+    function famille() {
+      return request.auth != null && request.auth.token.email in [
+        'delphine@gmail.com',
+        'alexandre@gmail.com',
+        'raphael@gmail.com',
+        'jules@gmail.com',
+        'laurent@gmail.com'
+      ];
+    }
+    match /{document=**} {
+      allow read, write: if famille();
+    }
+  }
+}
