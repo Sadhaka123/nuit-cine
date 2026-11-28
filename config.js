@@ -22,10 +22,10 @@ export const CONFIG = {
 
   // 2) TMDB : affiches, durées, sagas, bandes-annonces, suggestions (gratuit).
   //    Clé API v3 OU jeton de lecture v4, les deux marchent.
-  tmdbKey: "",
+  tmdbKey: "aa64ee17ffa72384b733a380c9d6a7d0",
 
   // 3) OMDb : notes Rotten Tomatoes et IMDb (gratuit, 1000 requêtes/jour).
-  omdbKey: "",
+  omdbKey: "d42b83e8",
 
   // 4) La famille : "hash" = empreinte SHA-256 de l'adresse Gmail (en minuscules), pour ne pas
   //    publier les adresses en clair. On peut aussi mettre email: "…" directement (moins discret).
