@@ -22,7 +22,8 @@ const DEFAULT_SEEN = [
   { tmdb: 429, fr: 'Le Bon, la Brute et le Truand', vo: 'Il buono, il brutto, il cattivo', y: 1966 },
   { tmdb: 217, fr: 'Indiana Jones et le Royaume du crâne de cristal', vo: 'Indiana Jones and the Kingdom of the Crystal Skull', y: 2008 },
 ];
-const DEFAULT_SETTINGS = { start: '2026-12-31T11:00', close: '2026-12-20', pause: 20, closed: false, order: [], seen: DEFAULT_SEEN };
+// phase : 1 = 1er tour ouvert, 2 = 2e tour ouvert (1er clos), 3 = tout est clos
+const DEFAULT_SETTINGS = { start: '2026-12-31T11:00', close: '2026-12-20', pause: 20, phase: 1, closed: false, order: [], seen: DEFAULT_SEEN };
 
 const STAT = { vote: 'À voter', short: 'Short list', wait: 'En attente', elim: 'Éliminés' };
 const HINT = {
@@ -30,6 +31,13 @@ const HINT = {
   short: `${MAJ} « pour » ou plus, au plus 1 « contre ». Ils entrent dans le programme.`,
   wait: 'Tout le monde a voté sans majorité claire (ou les votes sont clos). L\'organisateur tranche.',
   elim: `${MAJ} « contre » ou plus, ou un véto. On les garde pour une autre année ?`,
+};
+const STAT2 = { r2: 'À voter', prog: 'Programme', debat: 'À discuter', out: 'Recalés' };
+const HINT2 = {
+  r2: `Dis Oui ou Non pour chaque film de la short list. Il faut ${PEOPLE.length} Oui sur ${PEOPLE.length} pour entrer au programme.`,
+  prog: 'Validés à l\'unanimité : ils sont au programme.',
+  debat: 'Au moins un Non : on en parle. Chacun peut changer d\'avis tant que le 2e tour est ouvert.',
+  out: 'Recalés par un véto, ou restés sans unanimité à la clôture du 2e tour.',
 };
 
 /* ═════════ Outils ═════════ */
@@ -56,7 +64,7 @@ const quiz = {}; const sugCache = {};
 let searchRes = [], pick = null, searchSeq = 0;
 
 const isAdmin = () => !!P[me]?.admin;
-const myVetoFilm = () => S.films.find(f => f.vetoBy === me);
+const phase = () => +S.settings.phase || 1;
 
 function status(f) {
   if (f.decision) return f.decision;
@@ -65,8 +73,18 @@ function status(f) {
   const u = vs.filter(x => x === 'u').length, d = vs.filter(x => x === 'd').length;
   if (d >= MAJ) return 'elim';
   if (u >= MAJ && d <= 1) return 'short';
-  if (vs.length >= PEOPLE.length || S.settings.closed) return 'wait';
+  if (vs.length >= PEOPLE.length || phase() >= 2) return 'wait';
   return 'vote';
+}
+// 2e tour : uniquement pour les films en short list ; unanimité requise
+function status2(f) {
+  if (status(f) !== 'short') return null;
+  if (f.decision2) return f.decision2;
+  if (f.veto2By) return 'out';
+  const vs = Object.values(f.votes2 || {});
+  if (vs.filter(x => x === 'u').length >= PEOPLE.length) return 'prog';
+  if (vs.includes('d')) return phase() >= 3 ? 'out' : 'debat';
+  return phase() >= 3 ? 'out' : 'r2';
 }
 function isSeen(m) {
   return (S.settings.seen || []).some(s => (s.tmdb && m.tmdb && s.tmdb === m.tmdb) || (norm(s.vo) === norm(m.vo) && (!s.y || !m.y || s.y === m.y)));
@@ -266,6 +284,7 @@ async function sagaFull(cid) {
 
 /* ═════════ Actions ═════════ */
 async function propose(film) {
+  if (phase() >= 2) { toast('Le 1er tour est clos : les propositions sont fermées.'); return; }
   if (isProposed(film.id)) { toast('Déjà proposé'); return; }
   const f = { ...film, by: me, votes: { [me]: 'u' }, vetoBy: null, decision: null, createdAt: Date.now() };
   delete f.collection;
@@ -319,7 +338,7 @@ const metaLine = f => [f.vo !== f.fr && !f.saga ? esc(f.vo) : '', f.y, f.min ? h
 /* ═════════ Rendu : en-tête ═════════ */
 function renderWho() {
   const w = $('#who');
-  $('#modePill').textContent = DEMO ? 'Mode démo' : (S.settings.closed ? 'Votes clos' : 'Votes ouverts');
+  $('#modePill').textContent = (DEMO ? 'Démo · ' : '') + ['', '1er tour', '2e tour', 'Votes clos'][phase()];
   if (DEMO) {
     w.innerHTML = '<small>Je suis</small>' + PEOPLE.map(p => `<button class="av" style="--c:${p.color}" data-k="${p.k}" aria-pressed="${p.k === me}" aria-label="${esc(p.name)}" title="${esc(p.name)}">${p.k}</button>`).join('') + '<button class="linkbtn" id="reset">Réinitialiser</button>';
     w.querySelectorAll('.av').forEach(b => b.onclick = () => { me = b.dataset.k; armed = null; render(); toast(`Tu votes en tant que ${P[me].name}`); });
@@ -329,60 +348,77 @@ function renderWho() {
     $('#logout').onclick = () => signOutFn && signOutFn();
   }
 }
-const myTodo = () => S.films.filter(f => status(f) === 'vote' && !(f.votes || {})[me]);
+function myTodo() {
+  const ph = phase();
+  if (ph === 1) return S.films.filter(f => status(f) === 'vote' && !(f.votes || {})[me]);
+  if (ph === 2) return S.films.filter(f => ['r2', 'debat'].includes(status2(f)) && !(f.votes2 || {})[me]);
+  return [];
+}
 
 /* ═════════ Rendu : programme ═════════ */
 function startDate() { const d = new Date(S.settings.start); return isNaN(d) ? new Date(2026, 11, 31, 11) : d; }
-function shortOrdered() {
+function progOrdered() {
   const ord = S.settings.order || [];
-  return S.films.filter(f => status(f) === 'short').sort((a, b) => {
+  return S.films.filter(f => status2(f) === 'prog').sort((a, b) => {
     const ia = ord.indexOf(a.id), ib = ord.indexOf(b.id);
     return (ia < 0 ? 1e9 : ia) - (ib < 0 ? 1e9 : ib) || (a.createdAt || 0) - (b.createdAt || 0);
   });
 }
 function renderProg() {
-  const st = startDate(), close = new Date(S.settings.close + 'T23:59');
+  const st = startDate(), close = new Date(S.settings.close + 'T23:59'), ph = phase();
   const days = Math.ceil((st - new Date()) / 864e5);
   $('#year').textContent = st.getFullYear();
+  const line2 = ph === 1 ? (isNaN(close) ? 'Clôture du 1er tour à fixer' : `Clôture du 1er tour le <b>${frDate(close)}</b>`)
+    : ph === 2 ? '<b>2e tour en cours</b> : unanimité requise' : '<b>Votes clos</b> : programme final';
   $('#ticket').innerHTML = `<div class="jcount">${days > 0 ? 'J-' + days : days === 0 ? 'Ce soir' : 'Fin'}</div>
-    <div><p>Séance du <b>${frDate(st)}</b>, rideau à <b>${hhmm(st)}</b></p>
-    <p>${S.settings.closed ? '<b>Votes clos</b>' : isNaN(close) ? 'Clôture des votes à fixer' : `Clôture des votes le <b>${frDate(close)}</b>`}</p></div>`;
+    <div><p>Séance du <b>${frDate(st)}</b>, rideau à <b>${hhmm(st)}</b></p><p>${line2}</p></div>`;
 
-  const todo = myTodo();
-  $('#todo').innerHTML = todo.length
-    ? `<p><b>${esc(P[me].name)}, ${todo.length} film${todo.length > 1 ? 's' : ''}</b> attend${todo.length > 1 ? 'ent' : ''} ton vote.</p><button class="btn" id="govote">Voter</button>`
-    : `<p><b>À jour, ${esc(P[me].name)}.</b> Rien à voter pour l'instant.</p><button class="btn ghost" id="govote">Proposer</button>`;
-  $('#govote').onclick = () => { if (todo.length) { seg = 'vote'; go('films'); } else go('add'); };
+  const todo = myTodo(), tour = ph === 2 ? ' du 2e tour' : '';
+  let btn = '';
+  if (todo.length) btn = '<button class="btn" id="govote">Voter</button>';
+  else if (ph === 1) btn = '<button class="btn ghost" id="govote">Proposer</button>';
+  else btn = '<button class="btn ghost" id="govote">Voir les votes</button>';
+  $('#todo').innerHTML = (todo.length
+    ? `<p><b>${esc(P[me].name)}, ${todo.length} film${todo.length > 1 ? 's' : ''}</b> attend${todo.length > 1 ? 'ent' : ''} ton vote${tour}.</p>`
+    : `<p><b>À jour, ${esc(P[me].name)}.</b> ${ph === 3 ? 'Les votes sont clos.' : `Rien à voter${tour} pour l'instant.`}</p>`) + btn;
+  $('#govote').onclick = () => {
+    if (todo.length) { round = ph >= 2 ? 2 : 1; if (ph >= 2) seg2 = 'r2'; else seg = 'vote'; go('films'); }
+    else if (ph === 1) go('add'); else go('films');
+  };
 
-  const sl = shortOrdered(), pause = +S.settings.pause || 0;
-  const films = sl.reduce((a, f) => a + (f.min || 0), 0);
-  const total = films + Math.max(0, sl.length - 1) * pause;
-  const note = total < 660 ? `encore ${hm(660 - total)} à trouver` : total > 720 ? 'un peu long' : 'pile dans l\'objectif';
-  $('#gaugePanel').innerHTML = `<p class="eyebrow">Durée totale, pauses comprises</p>
+  const prog = progOrdered(), pause = +S.settings.pause || 0;
+  const total = prog.reduce((a, f) => a + (f.min || 0), 0) + Math.max(0, prog.length - 1) * pause;
+  const note = !prog.length ? '' : total < 660 ? `encore ${hm(660 - total)} à trouver` : total > 720 ? 'un peu long' : 'pile dans l\'objectif';
+  const shortFilms = S.films.filter(f => status(f) === 'short'), shortMin = shortFilms.reduce((a, f) => a + (f.min || 0), 0);
+  $('#gaugePanel').innerHTML = `<p class="eyebrow">Durée du programme, pauses comprises</p>
     <div class="big">${hm(total)}<small>${note}</small></div>
     <div class="gauge"><div class="zone" style="left:${660 / 840 * 100}%;width:${60 / 840 * 100}%"></div><div class="fill" style="width:${Math.min(100, total / 840 * 100)}%"></div></div>
-    <div class="gscale"><span>0h</span><span>objectif 11–12h</span><span>14h</span></div>`;
+    <div class="gscale"><span>0h</span><span>objectif 11–12h</span><span>14h</span></div>
+    <p class="hint" style="margin:12px 0 0">Short list : ${shortFilms.length} film${shortFilms.length > 1 ? 's' : ''}, ${hm(shortMin)} de candidats${ph === 1 ? ' pour le 2e tour' : ''}.</p>`;
 
   const mid = new Date(st); mid.setHours(24, 0, 0, 0);
   let t = new Date(st), html = '', midDone = false;
-  const mv = (i) => isAdmin() ? `<div class="mv"><button data-mv="${i}" data-d="-1" ${i ? '' : 'disabled'} aria-label="Monter">↑</button><button data-mv="${i}" data-d="1" ${i < sl.length - 1 ? '' : 'disabled'} aria-label="Descendre">↓</button></div>` : '<span></span>';
-  if (!sl.length) html = '<li><span></span><span class="s">La short list est vide pour l\'instant.</span><span></span></li>';
-  sl.forEach((f, i) => {
+  const mv = (i) => isAdmin() ? `<div class="mv"><button data-mv="${i}" data-d="-1" ${i ? '' : 'disabled'} aria-label="Monter">↑</button><button data-mv="${i}" data-d="1" ${i < prog.length - 1 ? '' : 'disabled'} aria-label="Descendre">↓</button></div>` : '<span></span>';
+  if (!prog.length) {
+    const msg = ph === 1 ? 'Le programme se remplira au 2e tour : seuls les films validés à l\'unanimité y entrent.' : 'Aucun film validé à l\'unanimité pour l\'instant.';
+    html = `<li><span></span><span class="s">${msg}</span><span></span></li>`;
+  }
+  prog.forEach((f, i) => {
     const end = new Date(t.getTime() + (f.min || 0) * 6e4);
     const parts = f.parts?.length ? ' · ' + f.parts.map(p => esc(p.fr)).join(', ') : '';
     html += `<li><time>${hhmm(t)}</time><div><div class="t">${esc(f.fr)}</div><div class="s">${hm(f.min || 0)}${parts}</div></div>${mv(i)}</li>`;
     if (!midDone && t < mid && end >= mid) { midDone = true; html += `<li class="midnight"><time>00h00</time><div><div class="t">Minuit pendant le film</div><div class="s">à ${hm(Math.round((mid - t) / 6e4))} du début : pause champagne</div></div><span></span></li>`; }
     t = end;
-    if (i < sl.length - 1) {
+    if (i < prog.length - 1) {
       const pEnd = new Date(t.getTime() + pause * 6e4);
       if (!midDone && pEnd >= mid) { midDone = true; html += `<li class="midnight"><time>${hhmm(t)}</time><div><div class="t">Pause buffet + minuit, on trinque</div></div><span></span></li>`; t = new Date(Math.max(pEnd, mid.getTime() + pause * 6e4)); }
       else if (pause) { html += `<li class="pause"><time>${hhmm(t)}</time><div><div class="t">Pause buffet · ${pause} min</div></div><span></span></li>`; t = pEnd; }
     }
   });
-  if (sl.length) html += `<li class="pause"><time>${hhmm(t)}</time><div><div class="t">Générique de fin</div></div><span></span></li>`;
+  if (prog.length) html += `<li class="pause"><time>${hhmm(t)}</time><div><div class="t">Générique de fin</div></div><span></span></li>`;
   $('#run').innerHTML = html;
   $('#run').querySelectorAll('[data-mv]').forEach(b => b.onclick = () => {
-    const ids = sl.map(f => f.id), i = +b.dataset.mv, j = i + +b.dataset.d;
+    const ids = prog.map(f => f.id), i = +b.dataset.mv, j = i + +b.dataset.d;
     [ids[i], ids[j]] = [ids[j], ids[i]];
     store.saveSettings({ order: ids });
   });
@@ -391,75 +427,110 @@ function renderProg() {
 function renderAdmin() {
   const box = $('#admin');
   box.hidden = !isAdmin();
-  if (!isAdmin() || box.contains(document.activeElement)) return;
-  const s = S.settings;
+  const ae = document.activeElement;
+  if (!isAdmin() || (box.contains(ae) && ae.tagName === 'INPUT')) return;
+  const s = S.settings, ph = phase();
+  const PH = {
+    1: [[2, 'Clôturer le 1er tour et ouvrir le 2e', 'danger', '2e tour ouvert : votez la short list (unanimité)']],
+    2: [[3, 'Clôturer le 2e tour', 'danger', 'Votes clos : le programme est figé'], [1, 'Rouvrir le 1er tour', 'ghost', '1er tour rouvert']],
+    3: [[2, 'Rouvrir le 2e tour', 'ghost', '2e tour rouvert']],
+  }[ph];
   box.innerHTML = `<p class="eyebrow">Réservé à l'organisateur</p><h2>Réglages de la soirée</h2>
-    <form class="form" id="setForm" style="margin-top:12px">
+    <p class="hint" style="margin:8px 0 0">Étape actuelle : <b>${['', '1er tour (propositions et votes)', '2e tour (unanimité sur la short list)', 'votes clos'][ph]}</b></p>
+    <div class="form" style="margin-top:12px"><div class="actions">${PH.map(([n, t, cls]) => {
+      const a = armed === 'phase' + n;
+      return `<button class="btn ${a ? 'danger' : cls}" type="button" data-phase="${n}">${a ? 'Confirmer : ' + t.toLowerCase() : t}</button>`;
+    }).join('')}</div></div>
+    <form class="form" id="setForm" style="margin-top:16px">
       <label class="wide">Début de la séance<input id="setStart" type="datetime-local" value="${esc(s.start)}"></label>
-      <label>Clôture des votes<input id="setClose" type="date" value="${esc(s.close)}"></label>
+      <label>Clôture du 1er tour<input id="setClose" type="date" value="${esc(s.close)}"></label>
       <label>Pause entre films (min)<input id="setPause" type="number" min="0" max="120" step="5" value="${+s.pause || 0}"></label>
-      <div class="actions"><button class="btn" type="submit">Enregistrer</button>
-      <button class="btn ${s.closed ? '' : 'danger'}" type="button" id="toggleClose">${s.closed ? 'Rouvrir les votes' : 'Clôturer les votes'}</button></div>
+      <div class="actions"><button class="btn" type="submit">Enregistrer</button></div>
     </form>
     <p class="eyebrow" style="margin-top:18px">Déjà vus (exclus des suggestions) · ${(s.seen || []).length}</p>
     <ul class="seenlist">${(s.seen || []).map((m, i) => `<li><span>${esc(m.fr)}${m.y ? ` <small style="color:var(--muted)">${m.y}</small>` : ''}</span><button data-unsee="${i}" aria-label="Retirer ${esc(m.fr)}">×</button></li>`).join('')}</ul>
     <p class="hint" style="margin:8px 0 0">Pour en ajouter, cherche le film dans « Proposer » puis touche « Déjà vu ».</p>`;
+  box.querySelectorAll('[data-phase]').forEach(b => b.onclick = () => {
+    const n = +b.dataset.phase, msg = PH.find(p => p[0] === n)[3];
+    if (armed === 'phase' + n) { armed = null; round = null; store.saveSettings({ phase: n, closed: n >= 2 }); toast(msg); }
+    else { armed = 'phase' + n; renderAdmin(); }
+  });
   $('#setForm').onsubmit = e => {
     e.preventDefault();
     store.saveSettings({ start: $('#setStart').value || DEFAULT_SETTINGS.start, close: $('#setClose').value, pause: Math.max(0, +$('#setPause').value || 0) });
     document.activeElement?.blur(); toast('Réglages enregistrés');
   };
-  $('#toggleClose').onclick = () => { store.saveSettings({ closed: !s.closed }); toast(s.closed ? 'Votes rouverts' : 'Votes clos : les films sans majorité passent en attente'); };
   box.querySelectorAll('[data-unsee]').forEach(b => b.onclick = () => { const seen = [...s.seen]; seen.splice(+b.dataset.unsee, 1); store.saveSettings({ seen }); });
 }
 
-/* ═════════ Rendu : votes ═════════ */
+/* ═════════ Rendu : votes (1er et 2e tour) ═════════ */
+let round = null, seg2 = 'r2';
+const curRound = () => (phase() < 2 ? 1 : (round || 2));
+function cardHTML(f, r) {
+  const v = (r === 1 ? f.votes : f.votes2) || {}, mine = v[me], n = Object.keys(v).length;
+  const open = r === 1 ? phase() === 1 : phase() === 2;
+  const vk = r === 1 ? 'vetoBy' : 'veto2By';
+  const usedOn = S.films.find(x => x[vk] === me);
+  const veto = f[vk] ? `<p class="vetoed full">Véto de ${esc(P[f[vk]]?.name || '?')}${r === 2 ? ' au 2e tour' : ''}</p>` : '';
+  let extra = '';
+  if (open) {
+    if (f[vk] === me) extra = `<button class="vetobtn" data-unveto="${f.id}">Retirer mon véto</button>`;
+    else if (!f[vk] && !usedOn) { const a = armed === `veto${r}${f.id}`; extra = `<button class="vetobtn ${a ? 'armed' : ''}" data-veto="${f.id}">${a ? 'Confirmer le véto ?' : `Utiliser mon véto${r === 2 ? ' du 2e tour' : ''}`}</button>`; }
+    else if (!f[vk]) extra = `<span class="hint" style="margin:0">Ton véto${r === 2 ? ' du 2e tour' : ''} est déjà sur ${esc(usedOn.fr)}</span>`;
+  }
+  const opts = r === 1 ? [['u', 'Pour'], ['n', 'Bof'], ['d', 'Contre']] : [['u', 'Oui, au programme'], ['d', 'Non']];
+  const voteRow = open ? `<div class="vote ${r === 2 ? 'two' : ''} full" data-id="${f.id}">${opts.map(([k, t]) => `<button data-v="${k}" aria-pressed="${mine === k}">${t}</button>`).join('')}</div>` : '';
+  const badge = r === 1 && phase() >= 2 && status2(f) ? `<div class="chips"><span class="chip saga">2e tour : ${STAT2[status2(f)]}</span></div>` : '';
+  const dk = r === 1 ? 'decision' : 'decision2';
+  const decOpts = r === 1 ? [['', 'Auto'], ['short', 'Short list'], ['elim', 'Éliminer']] : [['', 'Auto'], ['prog', 'Programme'], ['out', 'Recaler']];
+  const admin = isAdmin() ? `<div class="adminrow full">Décision${r === 2 ? ' 2e tour' : ''} :
+    ${decOpts.map(([d, t]) => `<button data-dec="${d}" data-id="${f.id}" aria-pressed="${(f[dk] || '') === d}">${t}</button>`).join('')}
+    ${r === 1 ? `<button data-del="${f.id}">${armed === 'del' + f.id ? 'Confirmer ?' : 'Supprimer'}</button>` : ''}</div>` : '';
+  const parts = f.parts?.length ? `<ol class="parts full">${f.parts.map(p => `<li>${esc(p.fr)} (${p.y || '?'}, ${hm(p.min || 0)})</li>`).join('')}</ol>` : '';
+  return `<article class="card">${poster(f)}<div class="info"><h3>${esc(f.fr)}</h3>
+    <p class="meta">${metaLine(f)}</p>${chips(f)}${badge}<p class="by">Proposé par <b>${esc(P[f.by]?.name || '?')}</b></p></div>
+    ${parts}${veto}
+    <div class="tally full">${PEOPLE.map(p => `<span class="dot ${v[p.k] || ''}" title="${esc(p.name)}">${p.k}</span>`).join('')}<small>${n}/${PEOPLE.length} ont voté${r === 2 ? ' au 2e tour' : ''}</small></div>
+    ${voteRow}${extra ? `<div class="extra full">${extra}</div>` : ''}
+    ${links(f)}${admin}</article>`;
+}
 function renderFilms() {
-  const counts = { vote: 0, short: 0, wait: 0, elim: 0 };
-  S.films.forEach(f => counts[status(f)]++);
-  $('#seg').innerHTML = Object.keys(STAT).map(k => `<button data-s="${k}" aria-pressed="${k === seg}"><b>${counts[k]}</b>${STAT[k]}</button>`).join('');
-  $('#seg').querySelectorAll('button').forEach(b => b.onclick = () => { seg = b.dataset.s; armed = null; renderFilms(); });
-  $('#seghint').textContent = HINT[seg];
-  const items = S.films.filter(f => status(f) === seg).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+  const r = curRound(), ph = phase();
+  $('#rounds').innerHTML = `<button data-r="1" aria-pressed="${r === 1}">1er tour${ph >= 2 ? ' · clos' : ''}</button><button data-r="2" aria-pressed="${r === 2}" ${ph < 2 ? 'disabled' : ''}>2e tour · unanimité</button>`;
+  $('#rounds').querySelectorAll('button').forEach(b => b.onclick = () => { round = +b.dataset.r; armed = null; renderFilms(); });
+  const ST = r === 1 ? STAT : STAT2, fn = r === 1 ? status : status2, cur = r === 1 ? seg : seg2;
+  const counts = Object.fromEntries(Object.keys(ST).map(k => [k, 0]));
+  S.films.forEach(f => { const s = fn(f); if (s) counts[s]++; });
+  $('#seg').innerHTML = Object.keys(ST).map(k => `<button data-s="${k}" aria-pressed="${k === cur}"><b>${counts[k]}</b>${ST[k]}</button>`).join('');
+  $('#seg').querySelectorAll('button').forEach(b => b.onclick = () => { if (r === 1) seg = b.dataset.s; else seg2 = b.dataset.s; armed = null; renderFilms(); });
+  let hint = r === 1 ? HINT[cur] : HINT2[cur];
+  if (r === 1 && ph >= 2) hint += ' Le 1er tour est clos.';
+  if (r === 1 && ph === 1 && cur === 'short') hint = `${MAJ} « pour » ou plus, au plus 1 « contre ». Ils passeront au 2e tour (unanimité) après la clôture.`;
+  if (r === 2 && ph === 3) hint += ' Le 2e tour est clos.';
+  $('#seghint').textContent = hint;
+  const items = S.films.filter(f => fn(f) === cur).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
   const l = $('#list');
   if (!items.length) { l.innerHTML = `<div class="empty">Aucun film ici pour l'instant.</div>`; return; }
-  const vetoUsed = myVetoFilm();
-  l.innerHTML = items.map(f => {
-    const v = f.votes || {}, mine = v[me], n = Object.keys(v).length;
-    let veto = '';
-    if (f.vetoBy) veto = `<p class="vetoed full">Véto de ${esc(P[f.vetoBy]?.name || '?')}</p>`;
-    let extra = '';
-    if (f.vetoBy === me) extra = `<button class="vetobtn" data-unveto="${f.id}">Retirer mon véto</button>`;
-    else if (!f.vetoBy && !vetoUsed) extra = `<button class="vetobtn ${armed === 'veto' + f.id ? 'armed' : ''}" data-veto="${f.id}">${armed === 'veto' + f.id ? 'Confirmer le véto ?' : 'Utiliser mon véto'}</button>`;
-    else if (!f.vetoBy && vetoUsed) extra = `<span class="hint" style="margin:0">Ton véto est déjà sur ${esc(vetoUsed.fr)}</span>`;
-    const admin = isAdmin() ? `<div class="adminrow full">Décision :
-      ${[['', 'Auto'], ['short', 'Short list'], ['elim', 'Éliminer']].map(([d, t]) => `<button data-dec="${d}" data-id="${f.id}" aria-pressed="${(f.decision || '') === d}">${t}</button>`).join('')}
-      <button data-del="${f.id}">${armed === 'del' + f.id ? 'Confirmer ?' : 'Supprimer'}</button></div>` : '';
-    const parts = f.parts?.length ? `<ol class="parts full">${f.parts.map(p => `<li>${esc(p.fr)} (${p.y || '?'}, ${hm(p.min || 0)})</li>`).join('')}</ol>` : '';
-    return `<article class="card">${poster(f)}<div class="info"><h3>${esc(f.fr)}</h3>
-      <p class="meta">${metaLine(f)}</p>${chips(f)}<p class="by">Proposé par <b>${esc(P[f.by]?.name || '?')}</b></p></div>
-      ${parts}${veto}
-      <div class="tally full">${PEOPLE.map(p => `<span class="dot ${v[p.k] || ''}" title="${esc(p.name)}">${p.k}</span>`).join('')}<small>${n}/${PEOPLE.length} ont voté</small></div>
-      <div class="vote full" data-id="${f.id}">${[['u', 'Pour'], ['n', 'Bof'], ['d', 'Contre']].map(([k, t]) => `<button data-v="${k}" aria-pressed="${mine === k}">${t}</button>`).join('')}</div>
-      ${extra ? `<div class="extra full">${extra}</div>` : ''}
-      ${links(f)}${admin}</article>`;
-  }).join('');
+  l.innerHTML = items.map(f => cardHTML(f, r)).join('');
 
   const byId = id => S.films.find(x => x.id === id);
+  const vf = r === 1 ? 'votes' : 'votes2', vk = r === 1 ? 'vetoBy' : 'veto2By', dk = r === 1 ? 'decision' : 'decision2';
+  const label = s => (r === 1 ? STAT : STAT2)[s];
   l.querySelectorAll('.vote button').forEach(b => b.onclick = () => {
-    const f = byId(b.parentElement.dataset.id), before = status(f), nv = (f.votes || {})[me] === b.dataset.v ? null : b.dataset.v;
-    const nvotes = { ...(f.votes || {}) }; if (nv) nvotes[me] = nv; else delete nvotes[me];
-    const after = status({ ...f, votes: nvotes });
-    store.updateFilm(f.id, { ['votes.' + me]: nv });
-    if (after !== before) toast(`${f.fr} passe en « ${STAT[after]} »`);
+    const f = byId(b.parentElement.dataset.id), before = fn(f);
+    const nv = (f[vf] || {})[me] === b.dataset.v ? null : b.dataset.v;
+    const nvotes = { ...(f[vf] || {}) }; if (nv) nvotes[me] = nv; else delete nvotes[me];
+    const after = fn({ ...f, [vf]: nvotes });
+    store.updateFilm(f.id, { [vf + '.' + me]: nv });
+    if (after !== before) toast(`${f.fr} passe en « ${label(after)} »`);
   });
   l.querySelectorAll('[data-veto]').forEach(b => b.onclick = () => {
     const id = b.dataset.veto;
-    if (armed === 'veto' + id) { armed = null; store.updateFilm(id, { vetoBy: me }); toast('Véto posé : film éliminé'); }
-    else { armed = 'veto' + id; renderFilms(); }
+    if (armed === `veto${r}${id}`) { armed = null; store.updateFilm(id, { [vk]: me }); toast(r === 1 ? 'Véto posé : film éliminé' : 'Véto posé : film recalé du programme'); }
+    else { armed = `veto${r}${id}`; renderFilms(); }
   });
-  l.querySelectorAll('[data-unveto]').forEach(b => b.onclick = () => { store.updateFilm(b.dataset.unveto, { vetoBy: null }); toast('Véto retiré, tu peux le réutiliser'); });
-  l.querySelectorAll('[data-dec]').forEach(b => b.onclick = () => store.updateFilm(b.dataset.id, { decision: b.dataset.dec || null }));
+  l.querySelectorAll('[data-unveto]').forEach(b => b.onclick = () => { store.updateFilm(b.dataset.unveto, { [vk]: null }); toast('Véto retiré, tu peux le réutiliser'); });
+  l.querySelectorAll('[data-dec]').forEach(b => b.onclick = () => store.updateFilm(b.dataset.id, { [dk]: b.dataset.dec || null }));
   l.querySelectorAll('[data-del]').forEach(b => b.onclick = () => {
     const id = b.dataset.del;
     if (armed === 'del' + id) { armed = null; store.removeFilm(id); toast('Film supprimé'); } else { armed = 'del' + id; renderFilms(); }

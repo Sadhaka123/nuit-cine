@@ -100,6 +100,10 @@ h2{font-family:var(--display);font-weight:400;font-size:1.35rem;margin:0;text-wr
 .seg button b{font-family:var(--mono);font-size:1rem;color:var(--cream)}
 .seg button[aria-pressed="true"]{background:var(--velvet-3);color:var(--cream);box-shadow:inset 0 -2px 0 var(--gold)}
 .hint{color:var(--muted);font-size:.82rem;margin:-6px 0 0}
+.rounds{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:-8px}
+.rounds button{border:1px solid var(--line);background:transparent;border-radius:99px;padding:8px 10px;font-weight:800;font-size:.82rem;color:var(--muted)}
+.rounds button[aria-pressed="true"]{background:var(--gold);border-color:var(--gold);color:var(--gold-ink)}
+.vote.two{grid-template-columns:2fr 1fr}
 .list{display:flex;flex-direction:column;gap:14px}
 .card{background:var(--velvet-2);border:1px solid var(--line);border-radius:14px;padding:14px;display:grid;grid-template-columns:78px 1fr;gap:10px 14px}
 .poster{aspect-ratio:2/3;width:100%;max-width:100%;border-radius:8px;padding:8px 6px;display:flex;align-items:flex-end;font-family:var(--display);font-size:.78rem;line-height:1.1;color:#fff8ec;text-shadow:0 1px 3px rgba(0,0,0,.5);background:linear-gradient(160deg,hsl(var(--h) 55% 42%),hsl(calc(var(--h) + 40) 60% 18%));overflow:hidden;word-break:break-word}
