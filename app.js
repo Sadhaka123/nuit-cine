@@ -25,16 +25,20 @@ const DEFAULT_SEEN = [
 // phase : 1 = 1er tour ouvert, 2 = 2e tour ouvert (1er clos), 3 = tout est clos
 const DEFAULT_SETTINGS = { start: '2026-12-31T11:00', close: '2026-12-20', pause: 20, phase: 1, closed: false, order: [], seen: DEFAULT_SEEN };
 
-const STAT = { vote: 'À voter', short: 'Short list', wait: 'En attente', elim: 'Éliminés' };
+// 1er tour : on classe un film quand tout le monde a voté, selon le nombre de « pour »
+const STAT = { vote: 'Tout le monde n\'a pas voté', unan: 'Unanimité', short: 'Short list', cons: 'Consensus', elim: 'Rejetés' };
 const HINT = {
-  vote: `Pas encore assez de votes. ${MAJ} « pour » (et au plus 1 « contre ») envoient en short list.`,
-  short: `${MAJ} « pour » ou plus, au plus 1 « contre ». Ils entrent dans le programme.`,
-  wait: 'Tout le monde a voté sans majorité claire (ou les votes sont clos). L\'organisateur tranche.',
-  elim: `${MAJ} « contre » ou plus, ou un véto. On les garde pour une autre année ?`,
+  vote: `Il manque au moins un vote. Le film sera classé quand les ${PEOPLE.length} auront voté.`,
+  unan: `${PEOPLE.length} « pour » sur ${PEOPLE.length}. Ils passent au 2e tour.`,
+  short: `${PEOPLE.length - 1} « pour » sur ${PEOPLE.length}. Ils passent au 2e tour.`,
+  cons: `${MAJ} « pour » sur ${PEOPLE.length}. L'organisateur peut les repêcher en short list.`,
+  elim: `${MAJ - 1} « pour » ou moins sur ${PEOPLE.length}, ou un véto. On les garde pour une autre année ?`,
 };
+// Films qualifiés pour le 2e tour
+const QUALIF = ['unan', 'short'];
 const STAT2 = { r2: 'À voter', prog: 'Programme', debat: 'À discuter', out: 'Recalés' };
 const HINT2 = {
-  r2: `Dis Oui ou Non pour chaque film de la short list. Il faut ${PEOPLE.length} Oui sur ${PEOPLE.length} pour entrer au programme.`,
+  r2: `Dis Oui ou Non pour chaque film retenu au 1er tour. Il faut ${PEOPLE.length} Oui sur ${PEOPLE.length} pour entrer au programme.`,
   prog: 'Validés à l\'unanimité : ils sont au programme.',
   debat: 'Au moins un Non : on en parle. Chacun peut changer d\'avis tant que le 2e tour est ouvert.',
   out: 'Recalés par un véto, ou restés sans unanimité à la clôture du 2e tour.',
@@ -70,15 +74,15 @@ function status(f) {
   if (f.decision) return f.decision;
   if (f.vetoBy) return 'elim';
   const vs = Object.values(f.votes || {});
-  const u = vs.filter(x => x === 'u').length, d = vs.filter(x => x === 'd').length;
-  if (d >= MAJ) return 'elim';
-  if (u >= MAJ && d <= 1) return 'short';
-  if (vs.length >= PEOPLE.length || phase() >= 2) return 'wait';
-  return 'vote';
+  if (vs.length < PEOPLE.length) return 'vote';
+  const u = vs.filter(x => x === 'u').length;
+  if (u === PEOPLE.length) return 'unan';
+  if (u === PEOPLE.length - 1) return 'short';
+  return u >= MAJ ? 'cons' : 'elim';
 }
-// 2e tour : uniquement pour les films en short list ; unanimité requise
+// 2e tour : uniquement pour les films en unanimité ou en short list au 1er ; unanimité requise
 function status2(f) {
-  if (status(f) !== 'short') return null;
+  if (!QUALIF.includes(status(f))) return null;
   if (f.decision2) return f.decision2;
   if (f.veto2By) return 'out';
   const vs = Object.values(f.votes2 || {});
@@ -389,12 +393,12 @@ function renderProg() {
   const prog = progOrdered(), pause = +S.settings.pause || 0;
   const total = prog.reduce((a, f) => a + (f.min || 0), 0) + Math.max(0, prog.length - 1) * pause;
   const note = !prog.length ? '' : total < 660 ? `encore ${hm(660 - total)} à trouver` : total > 720 ? 'un peu long' : 'pile dans l\'objectif';
-  const shortFilms = S.films.filter(f => status(f) === 'short'), shortMin = shortFilms.reduce((a, f) => a + (f.min || 0), 0);
+  const shortFilms = S.films.filter(f => QUALIF.includes(status(f))), shortMin = shortFilms.reduce((a, f) => a + (f.min || 0), 0);
   $('#gaugePanel').innerHTML = `<p class="eyebrow">Durée du programme, pauses comprises</p>
     <div class="big">${hm(total)}<small>${note}</small></div>
     <div class="gauge"><div class="zone" style="left:${660 / 840 * 100}%;width:${60 / 840 * 100}%"></div><div class="fill" style="width:${Math.min(100, total / 840 * 100)}%"></div></div>
     <div class="gscale"><span>0h</span><span>objectif 11–12h</span><span>14h</span></div>
-    <p class="hint" style="margin:12px 0 0">Short list : ${shortFilms.length} film${shortFilms.length > 1 ? 's' : ''}, ${hm(shortMin)} de candidats${ph === 1 ? ' pour le 2e tour' : ''}.</p>`;
+    <p class="hint" style="margin:12px 0 0">Unanimité et short list : ${shortFilms.length} film${shortFilms.length > 1 ? 's' : ''}, ${hm(shortMin)} de candidats${ph === 1 ? ' pour le 2e tour' : ''}.</p>`;
 
   const mid = new Date(st); mid.setHours(24, 0, 0, 0);
   let t = new Date(st), html = '', midDone = false;
@@ -431,12 +435,12 @@ function renderAdmin() {
   if (!isAdmin() || (box.contains(ae) && ae.tagName === 'INPUT')) return;
   const s = S.settings, ph = phase();
   const PH = {
-    1: [[2, 'Clôturer le 1er tour et ouvrir le 2e', 'danger', '2e tour ouvert : votez la short list (unanimité)']],
+    1: [[2, 'Clôturer le 1er tour et ouvrir le 2e', 'danger', '2e tour ouvert : votez les films retenus (unanimité)']],
     2: [[3, 'Clôturer le 2e tour', 'danger', 'Votes clos : le programme est figé'], [1, 'Rouvrir le 1er tour', 'ghost', '1er tour rouvert']],
     3: [[2, 'Rouvrir le 2e tour', 'ghost', '2e tour rouvert']],
   }[ph];
   box.innerHTML = `<p class="eyebrow">Réservé à l'organisateur</p><h2>Réglages de la soirée</h2>
-    <p class="hint" style="margin:8px 0 0">Étape actuelle : <b>${['', '1er tour (propositions et votes)', '2e tour (unanimité sur la short list)', 'votes clos'][ph]}</b></p>
+    <p class="hint" style="margin:8px 0 0">Étape actuelle : <b>${['', '1er tour (propositions et votes)', '2e tour (unanimité sur les films retenus)', 'votes clos'][ph]}</b></p>
     <div class="form" style="margin-top:12px"><div class="actions">${PH.map(([n, t, cls]) => {
       const a = armed === 'phase' + n;
       return `<button class="btn ${a ? 'danger' : cls}" type="button" data-phase="${n}">${a ? 'Confirmer : ' + t.toLowerCase() : t}</button>`;
@@ -482,7 +486,7 @@ function cardHTML(f, r) {
   const voteRow = open ? `<div class="vote ${r === 2 ? 'two' : ''} full" data-id="${f.id}">${opts.map(([k, t]) => `<button data-v="${k}" aria-pressed="${mine === k}">${t}</button>`).join('')}</div>` : '';
   const badge = r === 1 && phase() >= 2 && status2(f) ? `<div class="chips"><span class="chip saga">2e tour : ${STAT2[status2(f)]}</span></div>` : '';
   const dk = r === 1 ? 'decision' : 'decision2';
-  const decOpts = r === 1 ? [['', 'Auto'], ['short', 'Short list'], ['elim', 'Éliminer']] : [['', 'Auto'], ['prog', 'Programme'], ['out', 'Recaler']];
+  const decOpts = r === 1 ? [['', 'Auto'], ['short', 'Short list'], ['elim', 'Rejeter']] : [['', 'Auto'], ['prog', 'Programme'], ['out', 'Recaler']];
   const admin = isAdmin() ? `<div class="adminrow full">Décision${r === 2 ? ' 2e tour' : ''} :
     ${decOpts.map(([d, t]) => `<button data-dec="${d}" data-id="${f.id}" aria-pressed="${(f[dk] || '') === d}">${t}</button>`).join('')}
     ${r === 1 ? `<button data-del="${f.id}">${armed === 'del' + f.id ? 'Confirmer ?' : 'Supprimer'}</button>` : ''}</div>` : '';
@@ -505,7 +509,7 @@ function renderFilms() {
   $('#seg').querySelectorAll('button').forEach(b => b.onclick = () => { if (r === 1) seg = b.dataset.s; else seg2 = b.dataset.s; armed = null; renderFilms(); });
   let hint = r === 1 ? HINT[cur] : HINT2[cur];
   if (r === 1 && ph >= 2) hint += ' Le 1er tour est clos.';
-  if (r === 1 && ph === 1 && cur === 'short') hint = `${MAJ} « pour » ou plus, au plus 1 « contre ». Ils passeront au 2e tour (unanimité) après la clôture.`;
+  if (r === 1 && ph >= 2 && cur === 'vote') hint = 'Il manquait au moins un vote à la clôture du 1er tour. L\'organisateur tranche.';
   if (r === 2 && ph === 3) hint += ' Le 2e tour est clos.';
   $('#seghint').textContent = hint;
   const items = S.films.filter(f => fn(f) === cur).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
@@ -526,7 +530,7 @@ function renderFilms() {
   });
   l.querySelectorAll('[data-veto]').forEach(b => b.onclick = () => {
     const id = b.dataset.veto;
-    if (armed === `veto${r}${id}`) { armed = null; store.updateFilm(id, { [vk]: me }); toast(r === 1 ? 'Véto posé : film éliminé' : 'Véto posé : film recalé du programme'); }
+    if (armed === `veto${r}${id}`) { armed = null; store.updateFilm(id, { [vk]: me }); toast(r === 1 ? 'Véto posé : film rejeté' : 'Véto posé : film recalé du programme'); }
     else { armed = `veto${r}${id}`; renderFilms(); }
   });
   l.querySelectorAll('[data-unveto]').forEach(b => b.onclick = () => { store.updateFilm(b.dataset.unveto, { [vk]: null }); toast('Véto retiré, tu peux le réutiliser'); });

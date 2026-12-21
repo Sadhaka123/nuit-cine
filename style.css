@@ -97,6 +97,7 @@ h2{font-family:var(--display);font-weight:400;font-size:1.35rem;margin:0;text-wr
 /* films */
 .seg{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;background:var(--velvet-2);border:1px solid var(--line);border-radius:12px;padding:4px}
 .seg button{border:0;background:transparent;border-radius:9px;padding:8px 2px;font-size:.76rem;font-weight:700;color:var(--muted);display:flex;flex-direction:column;align-items:center;gap:1px;line-height:1.15}
+.seg button[data-s="vote"]{grid-column:1/-1;flex-direction:row;justify-content:center;gap:8px}
 .seg button b{font-family:var(--mono);font-size:1rem;color:var(--cream)}
 .seg button[aria-pressed="true"]{background:var(--velvet-3);color:var(--cream);box-shadow:inset 0 -2px 0 var(--gold)}
 .hint{color:var(--muted);font-size:.82rem;margin:-6px 0 0}

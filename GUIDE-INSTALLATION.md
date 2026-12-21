@@ -47,7 +47,7 @@ omdbKey: "ta-clé-omdb",
 ```
 
 Puis indique l'adresse Gmail de chacun dans `people` (en minuscules). Ce sont les mêmes adresses que dans les règles Firestore.
-L'organisateur est la personne marquée `admin: true` (Alexandre par défaut). C'est elle qui règle l'heure de début, la clôture et l'ordre du programme, et qui tranche les films en attente.
+L'organisateur est la personne marquée `admin: true` (Alexandre par défaut). C'est elle qui règle l'heure de début, la clôture et l'ordre du programme, et qui peut repêcher ou rejeter un film.
 
 **Commit changes**, attends une minute, recharge la page : l'écran de connexion Google apparaît.
 
@@ -67,8 +67,11 @@ Envoie `https://TON-PSEUDO.github.io/nuit-cine/` sur le groupe WhatsApp. Pour l'
 - **Les clés sont visibles dans le code public** : c'est normal. La clé Firebase n'est pas un secret, ce sont les règles Firestore qui bloquent tout le monde sauf vous 5. Les clés TMDB et OMDb sont gratuites et ne donnent accès qu'à des infos de films.
 - **Le véto** : chacun en a un. Il élimine le film tout de suite. On peut le retirer, puis le réutiliser sur un autre film.
 - **Les règles de vote** : il y a trois votes possibles, Pour, Bof ou Contre.
-  - **Short list** : au moins 3 « pour » et au plus 1 « contre ».
-  - **Éliminé** : au moins 3 « contre », ou un véto.
-  - **En attente** : tout le monde a voté sans majorité claire, ou les votes sont clos. L'organisateur tranche alors avec les boutons « Décision ».
+  - **Tout le monde n'a pas voté** : il manque au moins un vote sur 5.
+  - **Unanimité** : 5 « pour » sur 5.
+  - **Short list** : 4 « pour » sur 5.
+  - **Consensus** : 3 « pour » sur 5.
+  - **Rejetés** : 2 « pour » ou moins sur 5, ou un véto.
+  - L'unanimité et la short list passent au 2e tour. L'organisateur peut repêcher ou rejeter un film avec les boutons « Décision ».
 - **Les films déjà vus** (Seigneur des anneaux, Hobbit et ceux de l'an dernier) sont exclus d'office des suggestions. L'organisateur peut en ajouter ou en retirer.
 - **Pour l'année suivante** : supprime les films dans Firestore, ou crée un nouveau projet. Pense à ajouter les films regardés à la liste des déjà vus.
