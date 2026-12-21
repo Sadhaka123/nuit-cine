@@ -72,6 +72,6 @@ Envoie `https://TON-PSEUDO.github.io/nuit-cine/` sur le groupe WhatsApp. Pour l'
   - **Short list** : 4 « pour » sur 5.
   - **Consensus** : 3 « pour » sur 5.
   - **Rejetés** : 2 « pour » ou moins sur 5, ou un véto.
-  - L'unanimité et la short list passent au 2e tour. L'organisateur peut repêcher ou rejeter un film avec les boutons « Décision ».
+  - L'unanimité et la short list passent au 2e tour. Les consensus sans aucun « contre » (3 « pour », 2 « bof ») y vont aussi, dans « Repêchage ? ». L'organisateur peut repêcher ou rejeter un film avec les boutons « Décision ».
 - **Les films déjà vus** (Seigneur des anneaux, Hobbit et ceux de l'an dernier) sont exclus d'office des suggestions. L'organisateur peut en ajouter ou en retirer.
 - **Pour l'année suivante** : supprime les films dans Firestore, ou crée un nouveau projet. Pense à ajouter les films regardés à la liste des déjà vus.

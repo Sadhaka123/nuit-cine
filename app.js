@@ -31,7 +31,7 @@ const HINT = {
   vote: `Il manque au moins un vote. Le film sera classé quand les ${PEOPLE.length} auront voté.`,
   unan: `${PEOPLE.length} « pour » sur ${PEOPLE.length}. Ils passent au 2e tour.`,
   short: `${PEOPLE.length - 1} « pour » sur ${PEOPLE.length}. Ils passent au 2e tour.`,
-  cons: `${MAJ} « pour » sur ${PEOPLE.length}. L'organisateur peut les repêcher en short list.`,
+  cons: `${MAJ} « pour » sur ${PEOPLE.length}. Sans aucun « contre », ils vont en repêchage au 2e tour. L'organisateur peut repêcher les autres en short list.`,
   elim: `${MAJ - 1} « pour » ou moins sur ${PEOPLE.length}, ou un véto. On les garde pour une autre année ?`,
 };
 // Films qualifiés pour le 2e tour
@@ -44,9 +44,10 @@ const DUEL = {
     { k: 'jour', fr: 'Le Jour d\'après' },
   ],
 };
-const STAT2 = { r2: 'À voter', prog: 'Programme', debat: 'À discuter', out: 'Recalés' };
+const STAT2 = { r2: 'À voter', rep: 'Repêchage ?', prog: 'Programme', debat: 'À discuter', out: 'Recalés' };
 const HINT2 = {
   r2: `Dis Oui ou Non pour chaque film retenu au 1er tour. Il faut ${PEOPLE.length} Oui sur ${PEOPLE.length} pour entrer au programme.`,
+  rep: `Presque retenus au 1er tour : ${MAJ} « pour », le reste en « bof », aucun « contre ». On leur donne une 2e chance ? Il faut ${PEOPLE.length} Oui sur ${PEOPLE.length} pour entrer au programme.`,
   prog: 'Validés à l\'unanimité : ils sont au programme.',
   debat: 'Au moins un Non : on en parle. Chacun peut changer d\'avis tant que le 2e tour est ouvert.',
   out: 'Recalés par un véto, ou restés sans unanimité à la clôture du 2e tour.',
@@ -88,15 +89,18 @@ function status(f) {
   if (u === PEOPLE.length - 1) return 'short';
   return u >= MAJ ? 'cons' : 'elim';
 }
-// 2e tour : uniquement pour les films en unanimité ou en short list au 1er ; unanimité requise
+// Repêchage : consensus sans aucun « contre » ni décision de l'organisateur
+const isRep = f => status(f) === 'cons' && !Object.values(f.votes || {}).includes('d');
+// 2e tour : films en unanimité, en short list ou en repêchage au 1er ; unanimité requise
 function status2(f) {
-  if (!QUALIF.includes(status(f))) return null;
+  const rep = isRep(f);
+  if (!rep && !QUALIF.includes(status(f))) return null;
   if (f.decision2) return f.decision2;
   if (f.veto2By) return 'out';
   const vs = Object.values(f.votes2 || {});
   if (vs.filter(x => x === 'u').length >= PEOPLE.length) return 'prog';
   if (vs.includes('d')) return phase() >= 3 ? 'out' : 'debat';
-  return phase() >= 3 ? 'out' : 'r2';
+  return phase() >= 3 ? 'out' : rep ? 'rep' : 'r2';
 }
 function isSeen(m) {
   return (S.settings.seen || []).some(s => (s.tmdb && m.tmdb && s.tmdb === m.tmdb) || (norm(s.vo) === norm(m.vo) && (!s.y || !m.y || s.y === m.y)));
@@ -360,12 +364,14 @@ function renderWho() {
     $('#logout').onclick = () => signOutFn && signOutFn();
   }
 }
-function myTodo() {
+const TODO2 = ['r2', 'rep', 'debat'];
+function todoOf(k) {
   const ph = phase();
-  if (ph === 1) return S.films.filter(f => status(f) === 'vote' && !(f.votes || {})[me]);
-  if (ph === 2) return S.films.filter(f => ['r2', 'debat'].includes(status2(f)) && !(f.votes2 || {})[me]);
+  if (ph === 1) return S.films.filter(f => status(f) === 'vote' && !(f.votes || {})[k]);
+  if (ph === 2) return S.films.filter(f => TODO2.includes(status2(f)) && !(f.votes2 || {})[k]);
   return [];
 }
+const myTodo = () => todoOf(me);
 
 /* ═════════ Rendu : programme ═════════ */
 function startDate() { const d = new Date(S.settings.start); return isNaN(d) ? new Date(2026, 11, 31, 11) : d; }
@@ -413,7 +419,7 @@ function renderProg() {
     ? `<p><b>${esc(P[me].name)}, ${todo.length} film${todo.length > 1 ? 's' : ''}</b> attend${todo.length > 1 ? 'ent' : ''} ton vote${tour}.</p>`
     : `<p><b>À jour, ${esc(P[me].name)}.</b> ${ph === 3 ? 'Les votes sont clos.' : `Rien à voter${tour} pour l'instant.`}</p>`) + btn;
   $('#govote').onclick = () => {
-    if (todo.length) { round = ph >= 2 ? 2 : 1; if (ph >= 2) seg2 = 'r2'; else seg = 'vote'; go('films'); }
+    if (todo.length) { round = ph >= 2 ? 2 : 1; if (ph >= 2) seg2 = TODO2.find(s => todo.some(f => status2(f) === s)); else seg = 'vote'; go('films'); }
     else if (ph === 1) go('add'); else go('films');
   };
 
@@ -421,11 +427,12 @@ function renderProg() {
   const total = prog.reduce((a, f) => a + (f.min || 0), 0) + Math.max(0, prog.length - 1) * pause;
   const note = !prog.length ? '' : total < 660 ? `encore ${hm(660 - total)} à trouver` : total > 720 ? 'un peu long' : 'pile dans l\'objectif';
   const shortFilms = S.films.filter(f => QUALIF.includes(status(f))), shortMin = shortFilms.reduce((a, f) => a + (f.min || 0), 0);
+  const repFilms = S.films.filter(isRep), repTxt = repFilms.length ? ` En repêchage : ${repFilms.length} film${repFilms.length > 1 ? 's' : ''}, ${hm(repFilms.reduce((a, f) => a + (f.min || 0), 0))}.` : '';
   $('#gaugePanel').innerHTML = `<p class="eyebrow">Durée du programme, pauses comprises</p>
     <div class="big">${hm(total)}<small>${note}</small></div>
     <div class="gauge"><div class="zone" style="left:${660 / 840 * 100}%;width:${60 / 840 * 100}%"></div><div class="fill" style="width:${Math.min(100, total / 840 * 100)}%"></div></div>
     <div class="gscale"><span>0h</span><span>objectif 11–12h</span><span>14h</span></div>
-    <p class="hint" style="margin:12px 0 0">Unanimité et short list : ${shortFilms.length} film${shortFilms.length > 1 ? 's' : ''}, ${hm(shortMin)} de candidats${ph === 1 ? ' pour le 2e tour' : ''}.</p>`;
+    <p class="hint" style="margin:12px 0 0">Unanimité et short list : ${shortFilms.length} film${shortFilms.length > 1 ? 's' : ''}, ${hm(shortMin)} de candidats${ph === 1 ? ' pour le 2e tour' : ''}.${repTxt}</p>`;
 
   const mid = new Date(st); mid.setHours(24, 0, 0, 0);
   let t = new Date(st), html = '', midDone = false;
@@ -519,7 +526,7 @@ function cardHTML(f, r) {
     ${r === 1 ? `<button data-del="${f.id}">${armed === 'del' + f.id ? 'Confirmer ?' : 'Supprimer'}</button>` : ''}</div>` : '';
   const parts = f.parts?.length ? `<ol class="parts full">${f.parts.map(p => `<li>${esc(p.fr)} (${p.y || '?'}, ${hm(p.min || 0)})</li>`).join('')}</ol>` : '';
   return `<article class="card">${poster(f)}<div class="info"><h3>${esc(f.fr)}</h3>
-    <p class="meta">${metaLine(f)}</p>${chips(f)}${badge}<p class="by">Proposé par <b>${esc(P[f.by]?.name || '?')}</b></p></div>
+    <p class="meta">${metaLine(f)}</p>${chips(f)}${badge}${r === 2 && isRep(f) ? '<div class="chips"><span class="chip saga">Repêchage</span></div>' : ''}<p class="by">Proposé par <b>${esc(P[f.by]?.name || '?')}</b></p></div>
     ${parts}${veto}
     <div class="tally full">${PEOPLE.map(p => `<span class="dot ${v[p.k] || ''}" title="${esc(p.name)}">${p.k}</span>`).join('')}<small>${n}/${PEOPLE.length} ont voté${r === 2 ? ' au 2e tour' : ''}</small></div>
     ${voteRow}${extra ? `<div class="extra full">${extra}</div>` : ''}
@@ -758,9 +765,9 @@ function renderQuiz() {
 function renderStats() {
   const rows = PEOPLE.map(p => {
     const nb = v => S.films.filter(f => (f.votes || {})[p.k] === v).length;
-    return { p, u: nb('u'), n: nb('n'), d: nb('d'), left: S.films.filter(f => status(f) === 'vote' && !(f.votes || {})[p.k]).length, by: S.films.filter(f => f.by === p.k).length };
+    return { p, u: nb('u'), n: nb('n'), d: nb('d'), left: todoOf(p.k).length, by: S.films.filter(f => f.by === p.k).length };
   });
-  const cols = [['u', 'Pour'], ['n', 'Bof'], ['d', 'Contre'], ['left', 'À voter'], ['by', 'Films proposés']];
+  const cols = [['u', 'Pour'], ['n', 'Bof'], ['d', 'Contre'], ['left', phase() === 2 ? 'À voter 2e tour' : 'À voter'], ['by', 'Films proposés']];
   const sum = k => rows.reduce((a, r) => a + r[k], 0);
   $('#stats').innerHTML = `<div><p class="eyebrow">1er tour · ${S.films.length} film${S.films.length > 1 ? 's' : ''}</p><h2>Qui vote quoi ?</h2></div>
     <div class="panel statbox"><table class="stats">
@@ -768,7 +775,7 @@ function renderStats() {
       <tbody>${rows.map(r => `<tr><th scope="row"><i style="--c:${r.p.color}"></i>${esc(r.p.name)}</th>${cols.map(([k]) => `<td class="${k}">${r[k]}</td>`).join('')}</tr>`).join('')}</tbody>
       <tfoot><tr><th scope="row">Total</th>${cols.map(([k]) => `<td>${sum(k)}</td>`).join('')}</tr></tfoot>
     </table></div>
-    <p class="hint" style="margin:0">Proposer un film compte automatiquement comme un « pour ». « À voter » : les films qui attendent encore le vote de la personne.</p>`;
+    <p class="hint" style="margin:0">Proposer un film compte automatiquement comme un « pour ». « À voter » : les films qui attendent encore le vote de la personne${phase() === 2 ? ' au 2e tour' : ''}.</p>`;
 }
 
 /* ═════════ Navigation ═════════ */
