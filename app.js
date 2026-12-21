@@ -754,6 +754,23 @@ function renderQuiz() {
   $('#qn').onclick = next;
 }
 
+/* ═════════ Rendu : stats du 1er tour ═════════ */
+function renderStats() {
+  const rows = PEOPLE.map(p => {
+    const nb = v => S.films.filter(f => (f.votes || {})[p.k] === v).length;
+    return { p, u: nb('u'), n: nb('n'), d: nb('d'), left: S.films.filter(f => status(f) === 'vote' && !(f.votes || {})[p.k]).length, by: S.films.filter(f => f.by === p.k).length };
+  });
+  const cols = [['u', 'Pour'], ['n', 'Bof'], ['d', 'Contre'], ['left', 'À voter'], ['by', 'Films proposés']];
+  const sum = k => rows.reduce((a, r) => a + r[k], 0);
+  $('#stats').innerHTML = `<div><p class="eyebrow">1er tour · ${S.films.length} film${S.films.length > 1 ? 's' : ''}</p><h2>Qui vote quoi ?</h2></div>
+    <div class="panel statbox"><table class="stats">
+      <thead><tr><th scope="col"><span class="sr">Personne</span></th>${cols.map(([k, t]) => `<th scope="col" class="${k}">${t}</th>`).join('')}</tr></thead>
+      <tbody>${rows.map(r => `<tr><th scope="row"><i style="--c:${r.p.color}"></i>${esc(r.p.name)}</th>${cols.map(([k]) => `<td class="${k}">${r[k]}</td>`).join('')}</tr>`).join('')}</tbody>
+      <tfoot><tr><th scope="row">Total</th>${cols.map(([k]) => `<td>${sum(k)}</td>`).join('')}</tr></tfoot>
+    </table></div>
+    <p class="hint" style="margin:0">Proposer un film compte automatiquement comme un « pour ». « À voter » : les films qui attendent encore le vote de la personne.</p>`;
+}
+
 /* ═════════ Navigation ═════════ */
 function go(v) { view = v; armed = null; window.scrollTo(0, 0); render(); }
 document.querySelectorAll('nav.tabs button').forEach(b => b.onclick = () => go(b.dataset.v));
@@ -762,7 +779,7 @@ $('#q').addEventListener('input', onSearch);
 function render() {
   if (!me) return;
   renderWho();
-  ['prog', 'films', 'add', 'quiz'].forEach(k => $('#v-' + k).hidden = k !== view);
+  ['prog', 'films', 'add', 'quiz', 'stats'].forEach(k => $('#v-' + k).hidden = k !== view);
   document.querySelectorAll('nav.tabs button').forEach(b => b.dataset.v === view ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
   const n = myTodo().length, bd = $('#badge'); bd.hidden = !n; bd.textContent = n;
   $('#credit').textContent = HAS_TMDB ? 'Données films : TMDB. Ce produit utilise l\'API TMDB sans être approuvé ni certifié par TMDB.' : '';
@@ -770,6 +787,7 @@ function render() {
   if (view === 'films') renderFilms();
   if (view === 'add') renderAdd();
   if (view === 'quiz') renderQuiz();
+  if (view === 'stats') renderStats();
 }
 
 /* ═════════ Démarrage ═════════ */

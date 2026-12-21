@@ -104,6 +104,18 @@ h2{font-family:var(--display);font-weight:400;font-size:1.35rem;margin:0;text-wr
 .duel .who{flex-wrap:wrap;justify-content:center;gap:4px}
 .duel .av{width:26px;height:26px;font-size:.7rem;opacity:1}
 
+/* stats */
+.statbox{padding:8px 12px}
+.stats{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+.stats th,.stats td{padding:11px 3px;text-align:center;border-top:1px solid var(--line)}
+.stats thead th{border-top:0;font-size:.7rem;line-height:1.15;color:var(--muted);vertical-align:bottom}
+.stats th:first-child{text-align:left;font-size:.85rem;padding-left:0;white-space:nowrap}
+.stats i{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--c);margin-right:6px}
+.stats td{font-family:var(--mono);font-size:1rem}
+.stats .u{color:var(--up)}.stats .n{color:var(--meh)}.stats .d{color:var(--down)}
+.stats tfoot{color:var(--muted)}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+
 /* films */
 .seg{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;background:var(--velvet-2);border:1px solid var(--line);border-radius:12px;padding:4px}
 .seg button{border:0;background:transparent;border-radius:9px;padding:8px 2px;font-size:.76rem;font-weight:700;color:var(--muted);display:flex;flex-direction:column;align-items:center;gap:1px;line-height:1.15}
@@ -179,7 +191,7 @@ img.poster{padding:0;object-fit:cover;background:var(--velvet-3)}
 
 /* tab bar */
 nav.tabs{position:fixed;left:0;right:0;bottom:0;z-index:6;background:var(--velvet-2);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom,0px)}
-nav.tabs .wrap{display:grid;grid-template-columns:repeat(4,1fr);align-items:end;padding-block:6px}
+nav.tabs .wrap{display:grid;grid-template-columns:repeat(5,1fr);align-items:end;padding-block:6px}
 nav.tabs button{border:0;background:transparent;display:flex;flex-direction:column;align-items:center;gap:3px;font-size:.7rem;font-weight:700;color:var(--muted);padding:4px 0;position:relative}
 nav.tabs button svg{width:24px;height:24px}
 nav.tabs button[aria-current="page"]{color:var(--gold)}
