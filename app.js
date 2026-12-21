@@ -36,14 +36,6 @@ const HINT = {
 };
 // Films qualifiés pour le 2e tour
 const QUALIF = ['unan', 'short'];
-// Duel affiché sur l'accueil. Chaque choix est rangé dans le profil du votant, à part des votes des tours.
-const DUEL = {
-  id: '2012-jour-dapres',
-  opts: [
-    { k: '2012', fr: '2012' },
-    { k: 'jour', fr: 'Le Jour d\'après' },
-  ],
-};
 const STAT2 = { r2: 'À voter', rep: 'Repêchage ?', prog: 'Programme', debat: 'À discuter', out: 'Recalés' };
 const HINT2 = {
   r2: `Dis Oui ou Non pour chaque film retenu au 1er tour. Il faut ${PEOPLE.length} Oui sur ${PEOPLE.length} pour entrer au programme.`,
@@ -382,26 +374,7 @@ function progOrdered() {
     return (ia < 0 ? 1e9 : ia) - (ib < 0 ? 1e9 : ib) || (a.createdAt || 0) - (b.createdAt || 0);
   });
 }
-function renderDuel() {
-  const choice = k => S.profiles[k]?.duels?.[DUEL.id] || null;
-  const dots = l => l.map(p => `<span class="av" style="--c:${p.color}" title="${esc(p.name)}">${p.k}</span>`).join('');
-  const missing = PEOPLE.filter(p => !choice(p.k)), mine = choice(me);
-  $('#duel').innerHTML = `<p class="eyebrow">Duel de films catastrophe</p>
-    <h2>Vous préférez « ${esc(DUEL.opts[0].fr)} » ou « ${esc(DUEL.opts[1].fr)} » ?</h2>
-    <div class="duel">${DUEL.opts.map(o => {
-      const who = PEOPLE.filter(p => choice(p.k) === o.k);
-      const film = S.films.find(f => norm(f.fr) === norm(o.fr)) || { id: o.k, vo: o.fr };
-      return `<button data-duel="${o.k}" aria-pressed="${mine === o.k}">${poster(film)}<span class="t">${esc(o.fr)}</span><b>${who.length}</b><span class="by">${who.length ? who.map(p => esc(p.name)).join(', ') : 'Personne pour l\'instant'}</span><span class="who">${dots(who)}</span></button>`;
-    }).join('')}</div>
-    <p class="hint" style="margin:12px 0 0">${missing.length ? `Pas encore voté : ${missing.map(p => esc(p.name)).join(', ')}.` : 'Tout le monde a voté.'}</p>`;
-  $('#duel').querySelectorAll('[data-duel]').forEach(b => b.onclick = () => {
-    const v = mine === b.dataset.duel ? null : b.dataset.duel;
-    store.saveProfile(me, { duels: { [DUEL.id]: v } });
-    toast(v ? `Tu préfères « ${DUEL.opts.find(o => o.k === v).fr} »` : 'Vote retiré');
-  });
-}
 function renderProg() {
-  renderDuel();
   const st = startDate(), close = new Date(S.settings.close + 'T23:59'), ph = phase();
   const days = Math.ceil((st - new Date()) / 864e5);
   $('#year').textContent = st.getFullYear();
