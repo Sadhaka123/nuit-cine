@@ -74,6 +74,7 @@ const phase = () => +S.settings.phase || 1;
 function status(f) {
   if (f.decision) return f.decision;
   if (f.vetoBy) return 'elim';
+  if (f.late) return 'short'; // ajouté par l'organisateur pendant le 2e tour
   const vs = Object.values(f.votes || {});
   if (vs.length < PEOPLE.length) return 'vote';
   const u = vs.filter(x => x === 'u').length;
@@ -292,13 +293,16 @@ async function sagaFull(cid) {
 
 /* ═════════ Actions ═════════ */
 async function propose(film) {
-  if (phase() >= 2) { toast('Le 1er tour est clos : les propositions sont fermées.'); return; }
+  const ph = phase(), late = ph === 2 && isAdmin();
+  if (ph >= 2 && !late) { toast(isAdmin() ? 'Les votes sont clos : rouvre le 2e tour pour ajouter un film.' : 'Le 1er tour est clos : les propositions sont fermées.'); return; }
   if (isProposed(film.id)) { toast('Déjà proposé'); return; }
   const f = { ...film, by: me, votes: { [me]: 'u' }, vetoBy: null, decision: null, createdAt: Date.now() };
+  // Film ajouté au 2e tour : il y entre directement, sans vote du 1er tour
+  if (late) Object.assign(f, { late: true, votes: {}, votes2: { [me]: 'u' }, decision: 'short' });
   delete f.collection;
   await store.addFilm(f);
   pick = null; renderAdd();
-  toast(`${f.fr} est proposé, place aux votes`);
+  toast(late ? `${f.fr} est ajouté au 2e tour` : `${f.fr} est proposé, place aux votes`);
 }
 async function proposeTmdbMovie(id) {
   toast('Je récupère les infos du film…');
@@ -499,7 +503,7 @@ function cardHTML(f, r) {
     ${r === 1 ? `<button data-del="${f.id}">${armed === 'del' + f.id ? 'Confirmer ?' : 'Supprimer'}</button>` : ''}</div>` : '';
   const parts = f.parts?.length ? `<ol class="parts full">${f.parts.map(p => `<li>${esc(p.fr)} (${p.y || '?'}, ${hm(p.min || 0)})</li>`).join('')}</ol>` : '';
   return `<article class="card">${poster(f)}<div class="info"><h3>${esc(f.fr)}</h3>
-    <p class="meta">${metaLine(f)}</p>${chips(f)}${badge}${r === 2 && isRep(f) ? '<div class="chips"><span class="chip saga">Repêchage</span></div>' : ''}<p class="by">Proposé par <b>${esc(P[f.by]?.name || '?')}</b></p></div>
+    <p class="meta">${metaLine(f)}</p>${chips(f)}${badge}${r === 2 && isRep(f) ? '<div class="chips"><span class="chip saga">Repêchage</span></div>' : ''}${f.late ? '<div class="chips"><span class="chip saga">Ajouté au 2e tour</span></div>' : ''}<p class="by">Proposé par <b>${esc(P[f.by]?.name || '?')}</b></p></div>
     ${parts}${veto}
     <div class="tally full">${PEOPLE.map(p => `<span class="dot ${v[p.k] || ''}" title="${esc(p.name)}">${p.k}</span>`).join('')}<small>${n}/${PEOPLE.length} ont voté${r === 2 ? ' au 2e tour' : ''}</small></div>
     ${voteRow}${extra ? `<div class="extra full">${extra}</div>` : ''}
